@@ -1,0 +1,2 @@
+"""Backend speech adapter package."""
+

@@ -1,0 +1,31 @@
+name: signbridge_app
+description: SignBridge MVP two-way phrase assistant for Zimbabwean Sign Language.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  camera: ^0.11.0+1
+  flutter_tts: ^4.2.2
+  http: ^1.2.2
+  mediapipe_vision: ^0.2.0
+  speech_to_text: ^7.0.0
+  video_player: ^2.9.2
+  yaml: ^3.1.2
+  onnxruntime: ^1.4.1
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/data/phrases.yaml
+    - assets/models/
+    - assets/videos/

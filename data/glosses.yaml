@@ -1,0 +1,42 @@
+version: 1
+domain: reception_desk
+languages:
+  - en
+  - sn
+  - nd
+notes:
+  - "Gloss list is a starting template and must be validated by Deaf ZSL partners."
+  - "Left/right orientation-sensitive signs must be flagged before augmentation."
+glosses:
+  - id: zsl_greeting_hello
+    domain: reception_desk
+    canonical_gloss: HELLO
+    translations:
+      en: "Hello"
+      sn: "Mhoro"
+      nd: "Sawubona"
+    signer_notes: "Neutral greeting sign."
+  - id: zsl_help_request
+    domain: reception_desk
+    canonical_gloss: HELP_ME
+    translations:
+      en: "Please help me."
+      sn: "Ndibatsireiwo."
+      nd: "Ngicela uncedo."
+    signer_notes: "Used when requesting assistance from staff."
+  - id: zsl_need_interpreter
+    domain: reception_desk
+    canonical_gloss: NEED_INTERPRETER
+    translations:
+      en: "I need a sign language interpreter."
+      sn: "Ndinoda muturikiri wechiratidzo."
+      nd: "Ngidinga umhumushi wolimi lwezandla."
+    signer_notes: "High priority accessibility phrase."
+  - id: zsl_wait_moment
+    domain: reception_desk
+    canonical_gloss: WAIT_PLEASE
+    translations:
+      en: "Please wait a moment."
+      sn: "Mirai zvishoma ndapota."
+      nd: "Ngicela ulinde kancane."
+    signer_notes: "Common desk interaction response."

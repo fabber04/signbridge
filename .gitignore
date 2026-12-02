@@ -1,0 +1,29 @@
+# Local tooling / downloads
+tools/
+.onnx-deps/
+*.zip
+
+# Python
+**/__pycache__/
+**/.venv/
+*.pyc
+ml/artifacts/
+**/artifacts/
+
+# Env secrets
+backend/.env
+**/.env
+**/*.pem
+**/credentials*.json
+
+# Flutter / IDE
+app/.dart_tool/
+app/build/
+app/.flutter-plugins-dependencies
+.idea/
+.vscode/
+*.iml
+
+# OS
+Thumbs.db
+.DS_Store

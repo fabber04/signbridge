@@ -1,0 +1,53 @@
+version: 1
+domain: reception_desk
+default_match_threshold: 0.72
+phrases:
+  - id: p001
+    intent: GREETING
+    zsl_video_asset: assets/videos/p001_hello.mp4
+    text:
+      en:
+        - "hello"
+        - "good morning"
+        - "good afternoon"
+      sn:
+        - "mhoro"
+        - "mangwanani"
+      nd:
+        - "sawubona"
+        - "salibonani"
+  - id: p002
+    intent: REQUEST_HELP
+    zsl_video_asset: assets/videos/p002_help.mp4
+    text:
+      en:
+        - "please help me"
+        - "i need help"
+      sn:
+        - "ndibatsireiwo"
+        - "ndinoda rubatsiro"
+      nd:
+        - "ngicela uncedo"
+        - "ngidinga usizo"
+  - id: p003
+    intent: NEED_INTERPRETER
+    zsl_video_asset: assets/videos/p003_interpreter.mp4
+    text:
+      en:
+        - "i need an interpreter"
+        - "i need a sign language interpreter"
+      sn:
+        - "ndinoda muturikiri"
+      nd:
+        - "ngidinga umhumushi"
+  - id: p004
+    intent: WAIT_RESPONSE
+    zsl_video_asset: assets/videos/p004_wait.mp4
+    text:
+      en:
+        - "please wait"
+        - "please wait a moment"
+      sn:
+        - "mirai zvishoma"
+      nd:
+        - "ngicela ulinde"
