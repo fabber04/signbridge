@@ -11,7 +11,7 @@ The reception model takes a float32 tensor shaped `[1, 30, 554]` and returns fou
 
 ## Prepare samples
 
-Use the same MediaPipe Holistic landmark output as the app. In each frame, use 21 left-hand points, 21 right-hand points, all 33 pose points and 52 face blendshape scores, in MediaPipe order. The current app skips frames if either hand is missing and fills absent blendshape scores with zeros. Pass pose points 11 and 12 to `normalize_frame` as the shoulders. Use `stack_sequence` to repeat the last frame when padding and append first differences. Save each `[30, 554]` array as a float32 `.npy` file.
+Use the same Google MediaPipe Holistic output as the app. Each frame reserves 21 points per hand, 33 pose points and 52 face blendshape scores, in MediaPipe order. Keep frames with full pose and at least one hand. A missing hand is encoded as zeros after normalization. Absent blendshape scores are zeros. Pass pose points 11 and 12 to `normalize_frame` as the shoulders. Use `stack_sequence` to repeat the last frame when padding and append first differences. Save each `[30, 554]` array as a float32 `.npy` file. Regenerate older features if they used a different missing-hand convention.
 
 For an annotated video segment, install `mediapipe` with its OpenCV dependency and use Google's [Holistic Landmarker bundle](https://developers.google.com/edge/mediapipe/solutions/vision/holistic_landmarker#models). Run the extraction tool from `ml` with the start and duration of the isolated sign in seconds.
 
@@ -63,6 +63,18 @@ python train.py --manifest data/manifest.json --outdir artifacts
 python export_onnx.py --report artifacts/training_report.json
 ```
 
-Training defaults to the BiLSTM and selects the checkpoint using signer-disjoint validation. Use `--model both` to compare it with the Transformer. Before release, evaluate the selected checkpoint on a separate group of signers whose samples were excluded from training and validation.
+Training defaults to the BiLSTM and selects the checkpoint using signer-disjoint validation. Use `--model both` to compare it with the Transformer. Collect the four glosses from at least three signers to exercise the training, validation and independent evaluation stages. Use more signers for a meaningful accuracy estimate. Keep signer IDs consistent across manifests and reserve the independent evaluation recordings before training.
+
+Prepare those recordings as a separate dataset, then evaluate the exported ONNX file directly.
+
+```powershell
+python evaluate_onnx.py --model artifacts/signbridge_winner.onnx --training-report artifacts/training_report.json --manifest held-out/manifest.json
+```
+
+The evaluator rejects overlap with training or validation signers. It reports top-1 and top-3 accuracy, a confusion matrix (rows are actual glosses and columns are predictions), results by signer, and the share of samples above the app's confidence threshold.
 
 The exporter checks the ONNX output against PyTorch before publishing `artifacts/signbridge_winner.onnx`. After independent ZSL evaluation, copy the model into `app/assets/models/` and rebuild for the native target. Browser inference requires a web backend.
+
+## Unlabeled motion pretraining
+
+For footage cleared for the intended use, `pretrain_motion.py` learns to predict short-term landmark movement and compares its error with a no-motion baseline on disjoint time sections. The checkpoint contains the BiLSTM encoder. Test it as an optional starting point with `train.py --motion-encoder artifacts/motion_encoder.pt` alongside the normal training arguments. Compare it with a fresh initialization on the same labeled evaluation split before selecting a model. Use different signers for final evaluation and exclude them from any pretraining footage.

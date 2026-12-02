@@ -27,8 +27,7 @@ class SignInferenceService {
     if (_onnx.isReady) {
       _status = _onnx.status;
     } else {
-      _status =
-          'Heuristic Path A active (${_onnx.status}). Train ONNX for production.';
+      _status = 'Live sign recognition unavailable (${_onnx.status}).';
     }
   }
 
@@ -76,10 +75,9 @@ class SignInferenceService {
       );
     }
 
-    return _heuristic.classify(
-      normalizedSequence,
-      language: language,
-      uncertaintyThreshold: 0.55,
+    return const RecognitionUiState(
+      candidates: <TopCandidate>[],
+      isUncertain: true,
     );
   }
 

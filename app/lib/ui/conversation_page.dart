@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 
 import '../models/sign_models.dart';
@@ -17,6 +18,8 @@ import '../services/phrase_bank_service.dart';
 import '../services/sign_inference_service.dart';
 import '../services/speech_service.dart';
 import 'avatar_preview.dart';
+import 'open_landmark_tracker_stub.dart'
+    if (dart.library.js_interop) 'open_landmark_tracker_web.dart';
 
 class ConversationPage extends StatefulWidget {
   const ConversationPage({super.key});
@@ -43,16 +46,17 @@ class _ConversationPageState extends State<ConversationPage> {
   VideoPlayerController? _videoController;
 
   UiLanguage _language = UiLanguage.english;
-  bool _cameraReady = false;
+  bool _openingCamera = false;
   bool _isProcessingFrame = false;
   bool _isStreaming = false;
   bool _isListening = false;
   bool _consentAccepted = false;
   bool _caimexDemoMode = true;
   bool _caimexConfigured = false;
-  bool _videoAvailable = false;
+  bool _matchingPhrase = false;
+  bool _showingSignExample = false;
   String _polishedSentence = '';
-  String _activePath = 'A';
+  String _activePath = 'B';
 
   RecognitionUiState _recognition = const RecognitionUiState(
     candidates: <TopCandidate>[],
@@ -64,6 +68,7 @@ class _ConversationPageState extends State<ConversationPage> {
   PhraseMatch? _phraseMatch;
   int _phraseRequest = 0;
   List<PhraseMatch> _phraseSuggestions = const <PhraseMatch>[];
+  Set<String> _bundledAssets = const {};
 
   @override
   void initState() {
@@ -74,49 +79,12 @@ class _ConversationPageState extends State<ConversationPage> {
   Future<void> _initialize() async {
     try {
       await _phraseBank.load();
+      final assets = await AssetManifest.loadFromAssetBundle(rootBundle);
+      _bundledAssets = assets.listAssets().toSet();
       await _inferenceService.initialize();
-      await _refreshCaimexStatus();
-
-      var cameraOk = false;
-      try {
-        await _holisticService.initialize();
-        final cameras = await availableCameras();
-        if (cameras.isNotEmpty) {
-          final front = cameras.firstWhere(
-            (c) => c.lensDirection == CameraLensDirection.front,
-            orElse: () => cameras.first,
-          );
-          final cameraController = CameraController(
-            front,
-            ResolutionPreset.medium,
-            enableAudio: false,
-          );
-          await cameraController.initialize();
-          if (mounted) {
-            _cameraController = cameraController;
-            cameraOk = true;
-          }
-        }
-      } catch (cameraError) {
-        if (mounted) {
-          setState(() {
-            _status =
-                'Camera unavailable ($cameraError). Use Path A simulate buttons.';
-          });
-        }
-      }
-
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _cameraReady = cameraOk;
-        _status = cameraOk
-            ? 'Ready. ${_inferenceService.backendStatus}'
-            : 'Path A simulate + Path B ready. ${_inferenceService.backendStatus}';
-      });
-      if (cameraOk) {
-        await _startLiveRecognition();
+      unawaited(_refreshCaimexStatus());
+      if (mounted) {
+        setState(() => _status = 'Ready. Speak or type a reception phrase.');
       }
     } catch (error) {
       if (!mounted) {
@@ -130,7 +98,8 @@ class _ConversationPageState extends State<ConversationPage> {
 
   Future<void> _refreshCaimexStatus() async {
     try {
-      final status = await _caimexService.status();
+      final status =
+          await _caimexService.status().timeout(const Duration(seconds: 4));
       if (!mounted) {
         return;
       }
@@ -151,7 +120,6 @@ class _ConversationPageState extends State<ConversationPage> {
 
   @override
   void dispose() {
-    unawaited(_stopLiveRecognition());
     _typedController.dispose();
     _asrUrlController.dispose();
     _cameraController?.dispose();
@@ -162,54 +130,82 @@ class _ConversationPageState extends State<ConversationPage> {
   }
 
   Future<void> _startLiveRecognition() async {
-    final camera = _cameraController;
-    if (camera == null || !camera.value.isInitialized || _isStreaming) {
+    if (!_consentAccepted ||
+        !_inferenceService.usingOnnx ||
+        _openingCamera ||
+        _isStreaming) {
       return;
     }
+    setState(() => _openingCamera = true);
+    CameraController? pendingCamera;
     try {
+      await _holisticService.initialize();
+      if (!mounted || _activePath != 'A') {
+        return;
+      }
+      final cameras = await availableCameras();
+      if (!mounted || _activePath != 'A') {
+        return;
+      }
+      if (cameras.isEmpty) {
+        throw StateError('No camera found');
+      }
+      final front = cameras.firstWhere(
+        (camera) => camera.lensDirection == CameraLensDirection.front,
+        orElse: () => cameras.first,
+      );
+      final camera = pendingCamera = CameraController(
+        front,
+        ResolutionPreset.medium,
+        enableAudio: false,
+      );
+      await camera.initialize();
+      if (!mounted || _activePath != 'A') {
+        return;
+      }
       _sequenceBuffer.clear();
       await camera.startImageStream((CameraImage image) {
         unawaited(_handleCameraFrame(image));
       });
-      if (!mounted) {
+      if (!mounted || _activePath != 'A') {
         return;
       }
       setState(() {
+        _cameraController = camera;
+        pendingCamera = null;
         _isStreaming = true;
-        _activePath = 'A';
         _status = 'Path A live: sign toward the camera...';
       });
     } catch (error) {
-      if (!mounted) {
-        return;
+      if (mounted && _activePath == 'A') {
+        setState(() => _status = 'Unable to start live recognition: $error');
       }
-      setState(() {
-        _status = 'Unable to start live recognition: $error';
-      });
+    } finally {
+      try {
+        await pendingCamera?.dispose();
+      } finally {
+        if (mounted) {
+          setState(() => _openingCamera = false);
+        }
+      }
     }
   }
 
   Future<void> _stopLiveRecognition() async {
     final camera = _cameraController;
-    if (camera == null || !_isStreaming) {
-      return;
-    }
-    try {
-      await camera.stopImageStream();
-    } catch (_) {
-      // Ignore stop errors while cleaning up.
-    }
-    if (!mounted) {
+    if (camera == null) {
       return;
     }
     setState(() {
+      _cameraController = null;
       _isStreaming = false;
-      _isProcessingFrame = false;
-      _status = 'Live recognition paused.';
+      _status = 'Camera stopped.';
     });
+    await camera.dispose();
   }
 
   Future<void> _handleCameraFrame(CameraImage image) async {
+    final camera = _cameraController;
     if (!_isStreaming || _isProcessingFrame || !mounted) {
       return;
     }
@@ -220,6 +216,9 @@ class _ConversationPageState extends State<ConversationPage> {
         return;
       }
       final frame = await _holisticService.detect(visionImage);
+      if (!mounted || !_isStreaming || camera != _cameraController) {
+        return;
+      }
       if (frame == null) {
         if (mounted) {
           setState(() {
@@ -258,13 +257,13 @@ class _ConversationPageState extends State<ConversationPage> {
         language: _language,
       );
 
-      if (!mounted) {
+      if (!mounted || !_isStreaming || camera != _cameraController) {
         return;
       }
       setState(() {
         _recognition = recognition;
+        _showingSignExample = false;
         _polishedSentence = '';
-        _activePath = 'A';
         _status = recognition.best == null
             ? 'Path A: no recognition yet.'
             : recognition.isUncertain
@@ -272,7 +271,7 @@ class _ConversationPageState extends State<ConversationPage> {
                 : 'Path A recognized ${(recognition.best!.score * 100).toStringAsFixed(0)}% · ${recognition.best!.displayText}';
       });
     } catch (error) {
-      if (mounted) {
+      if (mounted && _isStreaming && camera == _cameraController) {
         setState(() {
           _status = 'Path A error: $error';
         });
@@ -289,10 +288,10 @@ class _ConversationPageState extends State<ConversationPage> {
     );
     setState(() {
       _recognition = recognition;
+      _showingSignExample = true;
       _polishedSentence = '';
       _activePath = 'A';
-      _status =
-          'Path A simulate: ${recognition.best?.displayText ?? glossId}';
+      _status = 'Path A simulate: ${recognition.best?.displayText ?? glossId}';
     });
   }
 
@@ -301,7 +300,8 @@ class _ConversationPageState extends State<ConversationPage> {
     if (best == null) {
       return;
     }
-    setState(() => _status = 'CAIMEX polishing gloss into ${_language.label}...');
+    setState(
+        () => _status = 'CAIMEX polishing gloss into ${_language.label}...');
     try {
       final polished = await _caimexService.glossToSentence(
         glossId: best.glossId,
@@ -312,8 +312,9 @@ class _ConversationPageState extends State<ConversationPage> {
       if (!mounted) {
         return;
       }
-      final sentence =
-          polished.sentence.trim().isEmpty ? best.displayText : polished.sentence;
+      final sentence = polished.sentence.trim().isEmpty
+          ? best.displayText
+          : polished.sentence;
       setState(() {
         _polishedSentence = sentence;
         _status = polished.refused
@@ -419,89 +420,105 @@ class _ConversationPageState extends State<ConversationPage> {
     await _matchTypedResponse();
   }
 
-  Future<void> _matchTypedResponse() async {
-    final request = ++_phraseRequest;
-    final previousVideo = _videoController;
-    final text = _typedController.text.trim();
+  void _clearPhraseResult() {
+    final previous = _videoController;
     setState(() {
-      _activePath = 'B';
-      _videoAvailable = false;
+      _phraseRequest++;
+      _videoController = null;
+      _phraseMatch = null;
+      _phraseSuggestions = const [];
+      _matchingPhrase = false;
+      _status = 'Speak or type a reception phrase.';
     });
+    if (previous != null) {
+      unawaited(previous.dispose());
+    }
+  }
 
-    var match = _phraseBank.matchText(text: text, language: _language);
-    var suggestions = _phraseBank.suggestMatches(
-      text: text,
-      language: _language,
-      limit: 3,
-    );
-    var matchSource = match?.source ?? 'local';
-
-    if (match == null || match.score < 0.85) {
-      setState(() => _status = 'Path B: CAIMEX matching supported phrase...');
-      try {
-        final caimex = await _caimexService.matchPhrase(
-          text: text,
-          language: _language,
-        );
-        if (caimex.refused) {
-          if (mounted) {
-            setState(() {
-              _status =
-                  'CAIMEX safety gate: ${caimex.reason.isEmpty ? "please rephrase." : caimex.reason}';
-            });
-          }
-        } else if (caimex.hasMatch && caimex.phraseId != null) {
-          final entry = _phraseBank.entryById(caimex.phraseId!);
-          if (entry != null) {
-            final caimexMatch = PhraseMatch(
-              entry: entry,
-              matchedText: caimex.matchedText ??
-                  (entry.textByLanguage[_language.code]?.first ?? entry.intent),
-              score: caimex.confidence,
-              source: caimex.source,
-            );
-            if (match == null || caimexMatch.score >= match.score) {
-              match = caimexMatch;
-              matchSource = caimex.source;
-            }
-          }
-        }
-      } catch (error) {
-        if (mounted && match == null) {
-          setState(() {
-            _status = 'CAIMEX match unavailable ($error). Using local matcher.';
-          });
-        }
-      }
+  Future<void> _matchTypedResponse() async {
+    _clearPhraseResult();
+    final request = _phraseRequest;
+    final text = _typedController.text.trim();
+    final language = _language;
+    if (text.isEmpty) {
+      return;
     }
 
-    suggestions = _phraseBank.suggestMatches(
+    final local = _phraseBank.matchText(text: text, language: language);
+    var match = local?.score == 1 ? local : null;
+    final suggestions = _phraseBank.suggestMatches(
       text: text,
-      language: _language,
+      language: language,
       limit: 3,
     );
+
+    if (match == null) {
+      setState(() {
+        _matchingPhrase = true;
+        _status = 'Checking supported reception phrases…';
+      });
+      try {
+        final result = await _caimexService
+            .matchPhrase(
+              text: text,
+              language: language,
+            )
+            .timeout(const Duration(seconds: 6));
+        if (!mounted || request != _phraseRequest) {
+          return;
+        }
+        if (result.refused) {
+          setState(() {
+            _matchingPhrase = false;
+            _status =
+                'This message could not be matched. Try a supported reception phrase.';
+          });
+          return;
+        }
+        final entry = result.hasMatch && result.phraseId != null
+            ? _phraseBank.entryById(result.phraseId!)
+            : null;
+        final options = entry?.textByLanguage[language.code];
+        if (entry != null && options != null && options.isNotEmpty) {
+          final candidate = PhraseMatch(
+            entry: entry,
+            matchedText: options.first,
+            score: result.confidence,
+            source: result.source,
+          );
+          if (result.needsConfirmation) {
+            setState(() {
+              _matchingPhrase = false;
+              _phraseSuggestions = [candidate];
+              _status = 'Confirm the suggested phrase before continuing.';
+            });
+            return;
+          }
+          match = candidate;
+        }
+      } catch (_) {
+        // The local phrase suggestions remain available when CAIMEX is offline.
+      }
+    }
 
     if (!mounted || request != _phraseRequest) {
       return;
     }
-
+    final resolved = match;
     setState(() {
-      _videoController = null;
-      _phraseMatch = match;
-      _phraseSuggestions = suggestions;
-      if (match == null) {
-        _status = suggestions.isEmpty
-            ? 'Path B: no supported phrase matches this message.'
-            : 'Path B: no reliable match. Pick a supported phrase below.';
-      } else {
-        _status =
-            'Path B matched ${match.entry.intent} (${(match.score * 100).toStringAsFixed(0)}%) via $matchSource';
-      }
+      _matchingPhrase = false;
+      _phraseMatch = resolved;
+      _phraseSuggestions = resolved == null ? suggestions : const [];
+      _status = resolved == null
+          ? 'No reliable match. Choose a supported phrase or try again.'
+          : 'Phrase matched.';
     });
 
-    await previousVideo?.dispose();
-    final resolved = match;
-    if (resolved == null || request != _phraseRequest || !mounted) {
+    if (resolved == null) {
+      return;
+    }
+    if (!_bundledAssets.contains(resolved.entry.zslVideoAsset)) {
+      setState(() => _status = 'Phrase matched. Avatar preview available.');
       return;
     }
 
@@ -521,18 +538,15 @@ class _ConversationPageState extends State<ConversationPage> {
       }
       setState(() {
         _videoController = controller;
-        _videoAvailable = true;
+        _status = 'Phrase video ready.';
       });
     } catch (_) {
       await controller.dispose();
       if (!mounted || request != _phraseRequest) {
         return;
       }
-      setState(() {
-        _videoAvailable = false;
-        _status =
-            'Path B matched ${resolved.entry.intent}. Showing animated sign preview (reviewed video not bundled yet).';
-      });
+      setState(() =>
+          _status = 'Reviewed video unavailable. Avatar preview is available.');
     }
   }
 
@@ -560,68 +574,80 @@ class _ConversationPageState extends State<ConversationPage> {
               child: Text(
                 _caimexConfigured && !_caimexDemoMode
                     ? 'CAIMEX live'
-                    : 'Demo mode',
+                    : 'Local phrases',
                 style: theme.textTheme.labelMedium,
               ),
             ),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: <Widget>[
-          _SafetyBanner(
-            consentAccepted: _consentAccepted,
-            onAccept: () => setState(() => _consentAccepted = true),
-          ),
-          if (_consentAccepted) ...<Widget>[
-            const SizedBox(height: 12),
-            SegmentedButton<String>(
-              segments: const <ButtonSegment<String>>[
-                ButtonSegment<String>(
-                  value: 'A',
-                  label: Text('Path A · Sign→Text'),
-                  icon: Icon(Icons.front_hand),
-                ),
-                ButtonSegment<String>(
-                  value: 'B',
-                  label: Text('Path B · Text→Sign'),
-                  icon: Icon(Icons.closed_caption),
-                ),
-              ],
-              selected: <String>{_activePath},
-              onSelectionChanged: (value) {
-                setState(() => _activePath = value.first);
-              },
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<UiLanguage>(
-              initialValue: _language,
-              items: UiLanguage.values
-                  .map(
-                    (lang) => DropdownMenuItem<UiLanguage>(
-                      value: lang,
-                      child: Text(lang.label),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) {
-                if (value == null) {
-                  return;
-                }
-                setState(() => _language = value);
-              },
-              decoration: const InputDecoration(
-                labelText: 'Conversation language',
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: <Widget>[
+              _SafetyBanner(
+                consentAccepted: _consentAccepted,
+                onAccept: () => setState(() => _consentAccepted = true),
               ),
-            ),
-            const SizedBox(height: 16),
-            if (_activePath == 'A') ..._buildPathA(camera, theme),
-            if (_activePath == 'B') ..._buildPathB(video, theme),
-          ],
-          const SizedBox(height: 16),
-          Text(_status, style: theme.textTheme.bodySmall),
-        ],
+              if (_consentAccepted) ...<Widget>[
+                const SizedBox(height: 12),
+                SegmentedButton<String>(
+                  segments: const <ButtonSegment<String>>[
+                    ButtonSegment<String>(
+                      value: 'A',
+                      label: Text('Sign to text'),
+                      icon: Icon(Icons.front_hand),
+                    ),
+                    ButtonSegment<String>(
+                      value: 'B',
+                      label: Text('Speech or text'),
+                      icon: Icon(Icons.closed_caption),
+                    ),
+                  ],
+                  selected: <String>{_activePath},
+                  onSelectionChanged: (value) {
+                    if (value.first == 'B') {
+                      unawaited(_stopLiveRecognition());
+                    }
+                    setState(() => _activePath = value.first);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<UiLanguage>(
+                  initialValue: _language,
+                  items: UiLanguage.values
+                      .map(
+                        (lang) => DropdownMenuItem<UiLanguage>(
+                          value: lang,
+                          child: Text(lang.label),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() => _language = value);
+                    _clearPhraseResult();
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Conversation language',
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (_activePath == 'A') ..._buildPathA(camera, theme),
+                if (_activePath == 'B') ..._buildPathB(video, theme),
+              ],
+              const SizedBox(height: 16),
+              Semantics(
+                  liveRegion: true,
+                  child: Text(_status, style: theme.textTheme.bodySmall)),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -631,12 +657,11 @@ class _ConversationPageState extends State<ConversationPage> {
       Text('Deaf → hearing', style: theme.textTheme.titleMedium),
       const SizedBox(height: 4),
       Text(
-        'Live landmarks → gloss top-3 → CAIMEX sentence → speech. '
-        'Without a trained ONNX model, heuristic/simulate mode keeps the flow demoable.',
+        'Use the camera for supported reception signs, or select an example to explore the response.',
         style: theme.textTheme.bodySmall,
       ),
       const SizedBox(height: 12),
-      if (_cameraReady && camera != null) ...<Widget>[
+      if (camera != null) ...<Widget>[
         AspectRatio(
           aspectRatio: camera.value.aspectRatio,
           child: CameraPreview(camera),
@@ -647,8 +672,10 @@ class _ConversationPageState extends State<ConversationPage> {
           runSpacing: 8,
           children: <Widget>[
             FilledButton.icon(
-              onPressed: _isStreaming ? _stopLiveRecognition : _startLiveRecognition,
-              icon: Icon(_isStreaming ? Icons.stop_circle : Icons.play_circle_fill),
+              onPressed:
+                  _isStreaming ? _stopLiveRecognition : _startLiveRecognition,
+              icon: Icon(
+                  _isStreaming ? Icons.stop_circle : Icons.play_circle_fill),
               label: Text(_isStreaming ? 'Stop live' : 'Start live'),
             ),
             OutlinedButton.icon(
@@ -670,12 +697,30 @@ class _ConversationPageState extends State<ConversationPage> {
             ),
           ],
         ),
-      ] else
-        const Text(
-          'Camera not available on this device/browser. Use simulate buttons below.',
+      ] else if (kIsWeb) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            onPressed: openLandmarkTracker,
+            icon: const Icon(Icons.videocam_outlined),
+            label: const Text('Open hand and pose tracker'),
+          ),
         ),
+        const Text('The tracker shows landmarks. Identifying ZSL phrases requires a trained model.'),
+      ] else if (_inferenceService.usingOnnx)
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            onPressed: _openingCamera ? null : _startLiveRecognition,
+            icon: const Icon(Icons.videocam_outlined),
+            label: Text(_openingCamera ? 'Opening camera…' : 'Start camera'),
+          ),
+        )
+      else
+        const Text(
+            'Live recognition requires a trained ONNX model on a supported device.'),
       const SizedBox(height: 12),
-      Text('Simulate Path A glosses', style: theme.textTheme.labelLarge),
+      Text('Sign examples', style: theme.textTheme.labelLarge),
       const SizedBox(height: 6),
       Wrap(
         spacing: 8,
@@ -693,12 +738,13 @@ class _ConversationPageState extends State<ConversationPage> {
       _RecognitionCard(
         recognition: _recognition,
         polishedSentence: _polishedSentence,
-        usingOnnx: _inferenceService.usingOnnx,
+        showingExample: _showingSignExample,
       ),
       const SizedBox(height: 8),
       FilledButton.icon(
-        onPressed:
-            _recognition.best == null ? null : _polishAndSpeakBestCandidate,
+        onPressed: _recognition.isUncertain || _recognition.best == null
+            ? null
+            : _polishAndSpeakBestCandidate,
         icon: const Icon(Icons.volume_up),
         label: const Text('Speak via CAIMEX'),
       ),
@@ -710,37 +756,28 @@ class _ConversationPageState extends State<ConversationPage> {
       Text('Hearing → Deaf', style: theme.textTheme.titleMedium),
       const SizedBox(height: 4),
       Text(
-        'Speech/text → CAIMEX phrase match → reviewed ZSL clip (or animated preview).',
+        'Speak or type a reception phrase to find the corresponding response.',
         style: theme.textTheme.bodySmall,
       ),
       const SizedBox(height: 12),
-      Text('Quick Path B demos', style: theme.textTheme.labelLarge),
+      Text('Supported reception phrases', style: theme.textTheme.labelLarge),
       const SizedBox(height: 6),
       Wrap(
         spacing: 8,
         runSpacing: 8,
-        children: <Widget>[
-          ActionChip(
-            label: const Text('hello'),
-            onPressed: () => _runPathBExample('hello'),
-          ),
-          ActionChip(
-            label: const Text('please help me'),
-            onPressed: () => _runPathBExample('please help me'),
-          ),
-          ActionChip(
-            label: const Text('I need an interpreter'),
-            onPressed: () => _runPathBExample('I need an interpreter'),
-          ),
-          ActionChip(
-            label: const Text('please wait'),
-            onPressed: () => _runPathBExample('please wait'),
-          ),
+        children: [
+          for (final phrase in _phraseBank.allEntries())
+            if (phrase.textByLanguage[_language.code] case [final label, ...])
+              ActionChip(
+                label: Text(label),
+                onPressed: () => _runPathBExample(label),
+              ),
         ],
       ),
       const SizedBox(height: 12),
       TextField(
         controller: _typedController,
+        onChanged: (_) => _clearPhraseResult(),
         maxLines: 2,
         decoration: const InputDecoration(
           labelText: 'Hearing user message',
@@ -748,13 +785,14 @@ class _ConversationPageState extends State<ConversationPage> {
         ),
       ),
       const SizedBox(height: 8),
-      TextField(
-        controller: _asrUrlController,
-        decoration: const InputDecoration(
-          labelText: 'ASR audio URL (Shona/Ndebele backend path)',
-          border: OutlineInputBorder(),
+      if (_language != UiLanguage.english)
+        TextField(
+          controller: _asrUrlController,
+          decoration: const InputDecoration(
+            labelText: 'ASR audio URL (Shona/Ndebele backend path)',
+            border: OutlineInputBorder(),
+          ),
         ),
-      ),
       const SizedBox(height: 8),
       Wrap(
         spacing: 8,
@@ -766,33 +804,26 @@ class _ConversationPageState extends State<ConversationPage> {
             label: Text(_isListening ? 'Listening...' : 'Speak a phrase'),
           ),
           OutlinedButton.icon(
-            onPressed: _matchTypedResponse,
+            onPressed: _matchingPhrase ? null : _matchTypedResponse,
             icon: const Icon(Icons.play_circle),
-            label: const Text('Find phrase (CAIMEX)'),
+            label: Text(_matchingPhrase ? 'Finding phrase…' : 'Find phrase'),
           ),
         ],
       ),
       const SizedBox(height: 12),
       if (_phraseMatch case final match?) ...<Widget>[
-        AvatarPreview(
-          key: ValueKey('avatar-$_phraseRequest'),
-          intent: match.entry.intent,
-          phrase: match.matchedText,
-        ),
-        const SizedBox(height: 8),
-        if (_videoAvailable &&
-            video != null &&
-            video.value.isInitialized) ...<Widget>[
+        if (video != null && video.value.isInitialized)
           AspectRatio(
             aspectRatio: video.value.aspectRatio,
             child: VideoPlayer(video),
+          )
+        else
+          AvatarPreview(
+            key: ValueKey('avatar-$_phraseRequest'),
+            intent: match.entry.intent,
+            phrase: match.matchedText,
+            autoPlay: false,
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Bundled clip: ${match.entry.zslVideoAsset}',
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
       ],
       if (_phraseMatch == null && _phraseSuggestions.isNotEmpty) ...<Widget>[
         const SizedBox(height: 8),
@@ -864,12 +895,12 @@ class _RecognitionCard extends StatelessWidget {
   const _RecognitionCard({
     required this.recognition,
     required this.polishedSentence,
-    required this.usingOnnx,
+    required this.showingExample,
   });
 
   final RecognitionUiState recognition;
   final String polishedSentence;
-  final bool usingOnnx;
+  final bool showingExample;
 
   @override
   Widget build(BuildContext context) {
@@ -884,29 +915,29 @@ class _RecognitionCard extends StatelessWidget {
             Text(
               best == null
                   ? 'No sign recognized yet'
-                  : 'Top result: ${best.displayText} (${(best.score * 100).toStringAsFixed(1)}%)',
+                  : showingExample
+                      ? 'Selected example: ${best.displayText}'
+                      : 'Top result: ${best.displayText} (${(best.score * 100).toStringAsFixed(1)}%)',
             ),
             const SizedBox(height: 4),
-            Text(
-              usingOnnx ? 'Inference: ONNX model' : 'Inference: heuristic / simulate',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            if (showingExample) const Text('Example selected manually.'),
             if (polishedSentence.isNotEmpty) ...<Widget>[
               const SizedBox(height: 6),
               Text('CAIMEX sentence: $polishedSentence'),
             ],
             const SizedBox(height: 8),
-            if (recognition.isUncertain)
+            if (best != null && recognition.isUncertain)
               const Text(
                 'Model uncertain: show top-3 and ask for repeat or typed fallback.',
                 style: TextStyle(color: Colors.deepOrange),
               ),
             if (top3.isNotEmpty) const SizedBox(height: 8),
-            ...top3.map(
-              (candidate) => Text(
-                '${candidate.displayText} — ${(candidate.score * 100).toStringAsFixed(1)}%',
+            if (!showingExample)
+              ...top3.map(
+                (candidate) => Text(
+                  '${candidate.displayText} — ${(candidate.score * 100).toStringAsFixed(1)}%',
+                ),
               ),
-            ),
           ],
         ),
       ),

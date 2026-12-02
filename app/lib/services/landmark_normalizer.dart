@@ -27,8 +27,13 @@ class LandmarkNormalizer {
     ).clamp(1e-6, 10.0);
 
     final features = <double>[];
-    _appendPoints(features, leftHand, center, scale);
-    _appendPoints(features, rightHand, center, scale);
+    for (final hand in [leftHand, rightHand]) {
+      if (hand.isEmpty) {
+        features.addAll(List<double>.filled(21 * 3, 0));
+      } else {
+        _appendPoints(features, hand, center, scale);
+      }
+    }
     _appendPoints(features, pose, center, scale);
     features.addAll(faceBlendshapes);
     return features;

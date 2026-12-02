@@ -24,6 +24,13 @@ app/.flutter-plugins-dependencies
 .vscode/
 *.iml
 
+# Large local media / pose dumps (keep metadata + small .npy samples)
+data/continuous-zsl/*.mp4
+data/continuous-zsl/*.webm
+data/continuous-zsl/review-clips/*.mp4
+data/continuous-zsl/review-clips/*.webm
+data/landmark-samples/*.pose
+
 # OS
 Thumbs.db
 .DS_Store

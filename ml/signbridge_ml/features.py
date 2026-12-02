@@ -20,8 +20,8 @@ GLOSS_IDS = (
 class LandmarkFrame:
     """Structured frame used by both training and app-side preprocessing."""
 
-    left_hand: np.ndarray  # [21, 3]
-    right_hand: np.ndarray  # [21, 3]
+    left_hand: np.ndarray  # [21, 3] or empty when not detected
+    right_hand: np.ndarray  # [21, 3] or empty when not detected
     pose: np.ndarray  # [33, 3] MediaPipe pose landmarks in index order
     face_blendshapes: np.ndarray  # [52]
 
@@ -43,8 +43,11 @@ def normalize_frame(
     def normalize_points(points: np.ndarray) -> np.ndarray:
         return (points - center) / scale
 
-    left_flat = normalize_points(frame.left_hand).reshape(-1)
-    right_flat = normalize_points(frame.right_hand).reshape(-1)
+    def normalize_hand(points: np.ndarray) -> np.ndarray:
+        return normalize_points(points).reshape(-1) if points.size else np.zeros(21 * 3, dtype=np.float32)
+
+    left_flat = normalize_hand(frame.left_hand)
+    right_flat = normalize_hand(frame.right_hand)
     pose_flat = normalize_points(frame.pose).reshape(-1)
     blend = frame.face_blendshapes.astype(np.float32)
     return np.concatenate([left_flat, right_flat, pose_flat, blend], dtype=np.float32)

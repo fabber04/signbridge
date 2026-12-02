@@ -34,27 +34,25 @@ class MediapipeHolisticService {
     }
     final result = await task.detect(image);
     final pose = _toTriples(result.poseLandmarks);
-    if (pose.isEmpty) {
+    if (pose.length != 33) {
       return null;
     }
 
     final left = _toTriples(result.leftHandLandmarks);
     final right = _toTriples(result.rightHandLandmarks);
-    // Allow one-hand demos; zero-fill the missing hand so Path A still runs.
-    if (left.isEmpty && right.isEmpty) {
+    if ((left.isEmpty && right.isEmpty) ||
+        (left.isNotEmpty && left.length != 21) ||
+        (right.isNotEmpty && right.length != 21)) {
       return null;
     }
 
     return HolisticFrame(
-      leftHand: left.isEmpty ? _zeroHand() : left,
-      rightHand: right.isEmpty ? _zeroHand() : right,
+      leftHand: left,
+      rightHand: right,
       pose: pose,
       faceBlendshapes: _blendshapeScores(result.faceBlendshapes),
     );
   }
-
-  List<List<double>> _zeroHand() =>
-      List<List<double>>.generate(21, (_) => <double>[0.0, 0.0, 0.0]);
 
   Future<void> dispose() async {
     if (_task != null) {

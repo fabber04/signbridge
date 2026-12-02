@@ -8,7 +8,7 @@ class AvatarPreview extends StatefulWidget {
     required this.phrase,
     this.autoPlay = true,
     this.placeholderNote =
-        'Animated ZSL placeholder · replace with reviewed signer video',
+        'Avatar motion preview · Zimbabwean Sign Language review pending',
     super.key,
   });
 
@@ -25,7 +25,7 @@ class _AvatarPreviewState extends State<AvatarPreview>
     with SingleTickerProviderStateMixin {
   late final AnimationController _motion = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1800),
+    duration: const Duration(milliseconds: 2400),
   );
 
   @override
@@ -39,8 +39,10 @@ class _AvatarPreviewState extends State<AvatarPreview>
   @override
   void didUpdateWidget(covariant AvatarPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.intent != widget.intent || oldWidget.phrase != widget.phrase) {
-      _motion.forward(from: 0);
+    if (oldWidget.intent != widget.intent ||
+        oldWidget.phrase != widget.phrase ||
+        oldWidget.autoPlay != widget.autoPlay) {
+      _motion.reset();
       if (widget.autoPlay) {
         _motion.repeat();
       }
@@ -72,11 +74,15 @@ class _AvatarPreviewState extends State<AvatarPreview>
             ),
             const SizedBox(height: 8),
             Center(
-              child: SizedBox(
-                width: 220,
-                height: 180,
-                child: CustomPaint(
-                  painter: _AvatarPainter(_motion, widget.intent, colors),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 416),
+                child: AspectRatio(
+                  aspectRatio: 360 / 252,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _AvatarPainter(_motion, widget.intent, colors),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -106,79 +112,311 @@ class _AvatarPainter extends CustomPainter {
   final String intent;
   final ColorScheme colors;
 
+  static const _skin = Color(0xFFAA694B);
+  static const _skinLight = Color(0xFFD69771);
+  static const _skinDark = Color(0xFF754430);
+  static const _hair = Color(0xFF29202A);
+  static const _shirt = Color(0xFF225C61);
+  static const _shirtLight = Color(0xFF44858A);
+
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.scale(size.width / 220, size.height / 180);
-    final fill = Paint()..isAntiAlias = true;
-    fill.color = colors.primaryContainer;
-    canvas.drawCircle(const Offset(110, 90), 82, fill);
-    fill.color = colors.primary;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-          const Rect.fromLTWH(77, 86, 66, 71), const Radius.circular(20)),
-      fill,
+    canvas.scale(size.width / 360, size.height / 252);
+    const stage = Rect.fromLTWH(0, 0, 360, 252);
+    canvas.clipRRect(RRect.fromRectAndRadius(stage, const Radius.circular(18)));
+    canvas.drawRect(
+      stage,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            colors.primaryContainer,
+            colors.surfaceContainerLow,
+            colors.secondaryContainer
+          ],
+        ).createShader(stage),
+    );
+    final ring = Paint()
+      ..color = colors.onPrimaryContainer.withValues(alpha: 0.12)
+      ..style = PaintingStyle.stroke;
+    canvas.drawCircle(const Offset(180, 117), 88, ring);
+    canvas.drawCircle(const Offset(180, 117), 100, ring);
+    canvas.drawOval(
+      const Rect.fromLTWH(96, 231, 168, 15),
+      Paint()..color = colors.shadow.withValues(alpha: 0.13),
     );
 
     final t = motion.value;
-    final lift = math.sin(math.pi * t);
-    final wave = math.sin(6 * math.pi * t);
-    final (left, right) = switch (intent) {
+    final lift = Curves.easeInOutCubic.transform((t / 0.25).clamp(0.0, 1.0)) *
+        Curves.easeInOutCubic.transform(((1 - t) / 0.29).clamp(0.0, 1.0));
+    final sweep = math.sin((t - 0.24) * 4 * math.pi);
+    final nod = 3 * math.sin(t * 2 * math.pi) * lift;
+    final (
+      leftWrist,
+      rightWrist,
+      leftAngle,
+      rightAngle,
+      leftCurl,
+      rightCurl,
+    ) = switch (intent) {
       'GREETING' => (
-          const Offset(72, 148),
-          Offset(150 + 19 * wave * lift, 148 - 100 * lift)
+          const Offset(119, 223),
+          Offset(267 + 12 * sweep, 97),
+          -0.25,
+          0.20 + 0.36 * sweep,
+          0.65,
+          0.05,
         ),
       'REQUEST_HELP' => (
-          Offset(72 + 28 * lift, 148 - 36 * lift),
-          Offset(148 - 22 * lift, 148 - 55 * lift)
+          const Offset(167, 165),
+          const Offset(195, 144),
+          -1.05,
+          0.84,
+          0.10,
+          0.72,
         ),
       'NEED_INTERPRETER' => (
-          Offset(72 + 20 * lift, 148 - (45 + 14 * wave) * lift),
-          Offset(148 - 20 * lift, 148 - (45 - 14 * wave) * lift)
+          Offset(145, 155 + 13 * sweep),
+          Offset(215, 154 - 13 * sweep),
+          -0.48 + 0.25 * sweep,
+          0.48 - 0.25 * sweep,
+          0.44,
+          0.44,
         ),
       _ => (
-          Offset(72 - 20 * lift, 148 - 56 * lift),
-          Offset(148 + 20 * lift, 148 - 56 * lift)
+          Offset(126 - 6 * sweep, 143),
+          Offset(234 + 6 * sweep, 143),
+          -0.35,
+          0.35,
+          0.10,
+          0.10,
         ),
     };
-    _arm(canvas, const Offset(80, 99), Offset(60, 124 - 16 * lift), left);
-    _arm(canvas, const Offset(140, 99), Offset(160, 124 - 22 * lift), right);
 
-    fill.color = colors.tertiaryContainer;
-    canvas.drawCircle(const Offset(110, 58), 25, fill);
-    fill.color = colors.onTertiaryContainer;
-    canvas.drawCircle(const Offset(102, 56), 2.2, fill);
-    canvas.drawCircle(const Offset(118, 56), 2.2, fill);
-    canvas.drawArc(
-      const Rect.fromLTWH(104, 61, 12, 9),
-      0,
-      math.pi,
-      false,
-      fill
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
+    _torso(canvas);
+    _head(canvas, t, nod, lift);
+    _arm(
+      canvas,
+      const Offset(134, 150),
+      const Offset(102, 207),
+      Offset.lerp(const Offset(116, 219), leftWrist, lift)!,
+      math.pi - (math.pi - leftAngle) * lift,
+      0.6 + (leftCurl - 0.6) * lift,
+      -1,
+    );
+    _arm(
+      canvas,
+      const Offset(226, 150),
+      const Offset(258, 207),
+      Offset.lerp(const Offset(244, 219), rightWrist, lift)!,
+      -math.pi + (rightAngle + math.pi) * lift,
+      0.6 + (rightCurl - 0.6) * lift,
+      1,
     );
     canvas.restore();
   }
 
-  void _arm(Canvas canvas, Offset shoulder, Offset elbow, Offset hand) {
-    final paint = Paint()
-      ..color = colors.primary
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 13
+  void _torso(Canvas canvas) {
+    final body = Path()
+      ..moveTo(111, 233)
+      ..lineTo(119, 164)
+      ..cubicTo(120, 143, 145, 133, 161, 130)
+      ..lineTo(199, 130)
+      ..cubicTo(215, 133, 240, 143, 241, 164)
+      ..lineTo(249, 233)
+      ..quadraticBezierTo(180, 250, 111, 233)
+      ..close();
+    canvas.drawPath(
+        body,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_shirtLight, _shirt, Color(0xFF163D48)],
+          ).createShader(const Rect.fromLTWH(111, 130, 138, 110)));
+    canvas.drawOval(const Rect.fromLTWH(155, 125, 50, 33),
+        Paint()..color = const Color(0xFF153E46));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(165, 108, 30, 42), const Radius.circular(12)),
+      Paint()..color = _skinDark,
+    );
+    canvas.drawPath(
+      Path()
+        ..moveTo(171, 132)
+        ..quadraticBezierTo(179, 142, 189, 139),
+      Paint()
+        ..color = _skin
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3,
+    );
+  }
+
+  void _head(Canvas canvas, double t, double nod, double lift) {
+    canvas.save();
+    canvas.translate(180, 88 + nod);
+    canvas.rotate(0.035 * math.sin(2 * math.pi * t) * lift);
+    final fill = Paint();
+    fill.color = _skinDark;
+    canvas.drawOval(const Rect.fromLTWH(-34, -1, 13, 22), fill);
+    canvas.drawOval(const Rect.fromLTWH(21, -1, 13, 22), fill);
+    final face = Path()
+      ..moveTo(-27, -14)
+      ..cubicTo(-26, -42, 25, -44, 28, -14)
+      ..lineTo(26, 13)
+      ..cubicTo(23, 33, 10, 42, 0, 43)
+      ..cubicTo(-10, 42, -23, 33, -26, 13)
+      ..close();
+    canvas.drawPath(
+        face,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [_skinLight, _skin, _skinDark],
+            stops: [0, 0.65, 1],
+          ).createShader(const Rect.fromLTWH(-28, -42, 56, 85)));
+    final hair = Path()
+      ..moveTo(-28, 3)
+      ..cubicTo(-32, -7, -36, -23, -31, -34)
+      ..cubicTo(-26, -50, -7, -53, 8, -48)
+      ..cubicTo(27, -51, 37, -35, 32, -14)
+      ..lineTo(26, 4)
+      ..lineTo(23, -21)
+      ..cubicTo(10, -19, 1, -18, -10, -28)
+      ..cubicTo(-14, -21, -21, -18, -23, -16)
+      ..close();
+    canvas.drawPath(hair, fill..color = _hair);
+    canvas.drawPath(
+      Path()
+        ..moveTo(-25, -34)
+        ..quadraticBezierTo(-13, -47, 13, -42),
+      Paint()
+        ..color = const Color(0xFF4B3945)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round,
+    );
+
+    final blink =
+        math.max(0.15, 1 - 0.90 * math.exp(-math.pow((t - 0.55) / 0.028, 2)));
+    for (final side in [-1, 1]) {
+      final x = 11.5 * side;
+      canvas.drawPath(
+        Path()
+          ..moveTo(x - 6, -9 - 2 * lift)
+          ..quadraticBezierTo(x, -13 - 2 * lift, x + 6, -9 - 2 * lift),
+        Paint()
+          ..color = _hair
+          ..strokeWidth = 2
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(x, -1), width: 11, height: 5.5 * blink),
+          fill..color = const Color(0xFFFFECE1));
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(x + 0.5, -1), width: 4.3, height: 5 * blink),
+          fill..color = _hair);
+    }
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 2)
+        ..quadraticBezierTo(-3, 10, 2, 10),
+      Paint()
+        ..color = _skinDark
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round,
+    );
+    final smile = intent == 'GREETING' ? 8.0 * lift : 3.0 * lift;
+    canvas.drawPath(
+      Path()
+        ..moveTo(-8, 19)
+        ..quadraticBezierTo(0, 22 + smile, 8, 19),
+      Paint()
+        ..color = const Color(0xFF673B3B)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.restore();
+  }
+
+  void _arm(Canvas canvas, Offset shoulder, Offset restElbow, Offset wrist,
+      double angle, double curl, int side) {
+    final elbow = Offset(restElbow.dx, math.min(restElbow.dy, wrist.dy + 55));
+    final sleeve = Paint()
+      ..color = _shirt
       ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final path = Path()
-      ..moveTo(shoulder.dx, shoulder.dy)
-      ..lineTo(elbow.dx, elbow.dy)
-      ..lineTo(hand.dx, hand.dy);
-    canvas.drawPath(path, paint);
-    canvas.drawCircle(
-        hand,
-        9,
-        paint
-          ..color = colors.tertiaryContainer
-          ..style = PaintingStyle.fill);
+      ..strokeWidth = 26;
+    canvas.drawLine(shoulder, elbow, sleeve);
+    canvas.drawLine(
+        Offset.lerp(shoulder, elbow, 0.12)!,
+        Offset.lerp(shoulder, elbow, 0.82)!,
+        Paint()
+          ..color = _shirtLight
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 3);
+    final forearm = Paint()
+      ..shader = LinearGradient(colors: [_skinDark, _skinLight])
+          .createShader(Rect.fromPoints(elbow, wrist).inflate(1))
+      ..strokeWidth = 16
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(elbow, wrist, forearm);
+    _hand(canvas, wrist, angle, curl, side);
+  }
+
+  void _hand(Canvas canvas, Offset wrist, double angle, double curl, int side) {
+    canvas.save();
+    canvas.translate(wrist.dx, wrist.dy);
+    canvas.rotate(angle);
+    canvas.scale(side.toDouble(), 1);
+    final outline = Paint()
+      ..color = _skinDark
+      ..strokeWidth = 6.8
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final skin = Paint()
+      ..color = _skinLight
+      ..strokeWidth = 4.8
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    for (final (x, length) in [
+      (-7.0, 10.0),
+      (-2.4, 15.0),
+      (2.4, 16.0),
+      (7.0, 13.0)
+    ]) {
+      final finger = Path()
+        ..moveTo(x, -13)
+        ..quadraticBezierTo(x * 1.18, -14 - length * 0.72,
+            x * (1.24 - 0.25 * curl), -14 - length * (1 - 0.62 * curl));
+      canvas.drawPath(finger, outline);
+      canvas.drawPath(finger, skin);
+    }
+    final thumb = Path()
+      ..moveTo(7, -6)
+      ..quadraticBezierTo(13, -7, 14 - 3 * curl, -13);
+    canvas.drawPath(thumb, outline);
+    canvas.drawPath(thumb, skin);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-9, -17, 18, 21), const Radius.circular(7)),
+      Paint()..color = _skinDark,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          const Rect.fromLTWH(-8, -17, 16, 20), const Radius.circular(6)),
+      Paint()
+        ..shader = const LinearGradient(colors: [_skin, _skinLight])
+            .createShader(const Rect.fromLTWH(-8, -17, 16, 20)),
+    );
+    canvas.restore();
   }
 
   @override

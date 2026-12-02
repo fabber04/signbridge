@@ -38,5 +38,5 @@ See `docs/caimex-hackathon.md` for judge demo script and CAIMEX env vars.
 
 ## Two-way paths
 
-- **Path A (Sign→Text):** live/heuristic/simulate recognition → CAIMEX sentence → speech. See `docs/demo-paths.md`.
-- **Path B (Text→Sign):** speech/text → CAIMEX phrase match → animated ZSL preview (or reviewed MP4 in `app/assets/videos/`).
+- **Sign to text:** Start the camera on a supported device with a trained ONNX model, or select a labeled example to explore the text and speech response. Leaving this tab releases the camera.
+- **Speech or text:** Confirm a spoken transcript or enter a reception phrase. The app matches known phrases locally and can ask CAIMEX about other wording. Confirm suggestions when prompted. The app plays a bundled phrase video when available and offers a manual avatar motion preview while ZSL review is pending.

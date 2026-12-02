@@ -81,7 +81,10 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--model", choices=("bilstm", "transformer", "both"), default="bilstm")
+    parser.add_argument("--motion-encoder", type=Path, help="Optional pretrained BiLSTM encoder checkpoint")
     args = parser.parse_args()
+    if args.motion_encoder is not None and args.model == "transformer":
+        parser.error("--motion-encoder requires the BiLSTM")
 
     samples = read_manifest(args.manifest)
     if len({sample.signer_id for sample in samples}) < 2:
@@ -115,6 +118,9 @@ def main() -> None:
     model_names = ("bilstm", "transformer") if args.model == "both" else (args.model,)
     for name in model_names:
         model = build_model(name, FEATURE_DIM, len(GLOSS_IDS)).to(device)
+        if name == "bilstm" and args.motion_encoder is not None:
+            encoder = torch.load(args.motion_encoder, map_location="cpu", weights_only=True)
+            model.lstm.load_state_dict(encoder)
         metrics, state = run_training(
             model=model,
             train_loader=train_loader,
@@ -142,6 +148,9 @@ def main() -> None:
         "feature_dim": FEATURE_DIM,
         "gloss_ids": GLOSS_IDS,
         "split": "signer_independent_group_shuffle",
+        "training_signer_ids": sorted({s.signer_id for s in train_samples}),
+        "validation_signer_ids": sorted({s.signer_id for s in validation_samples}),
+        "bilstm_motion_pretrained": args.motion_encoder is not None,
     }
     (args.outdir / "training_report.json").write_text(
         json.dumps(report, indent=2),

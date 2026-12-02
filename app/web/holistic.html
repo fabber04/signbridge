@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hand and pose tracking · SignBridge</title>
+  <style>
+    :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif; }
+    body { margin: 0; background: light-dark(#eef4f3, #131d20); color: light-dark(#143135, #e4f0ef); }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; }
+    a { color: inherit; }
+    h1 { line-height: 1.15; margin: 24px 0 8px; }
+    p { margin: 8px 0 16px; }
+    button { font: inherit; padding: 9px 16px; border-radius: 8px; cursor: pointer; }
+    button:first-child { color: white; background: #17656a; border: 1px solid transparent; }
+    .stage { position: relative; display: grid; place-items: center; border-radius: 12px; overflow: hidden; background: #10282d; color: #d0e9eb; aspect-ratio: 4 / 3; }
+    video, canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .mirrored video, .mirrored canvas { transform: scaleX(-1); }
+    video[hidden], canvas[hidden] { display: none; }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; }
+    .legend span::before { content: ''; display: inline-block; width: .7em; height: .7em; border-radius: 50%; background: var(--point); margin-right: .45em; }
+  </style>
+  <script type="module" src="holistic.js"></script>
+</head>
+<body>
+  <main>
+    <a href="./">Back to SignBridge</a>
+    <h1>Hand and pose tracking</h1>
+    <p>Face the camera with your shoulders and hands in view. The overlay tracks movement. ZSL phrase recognition requires a trained model.</p>
+    <p>MediaPipe processes camera frames and selected videos in your browser.</p>
+    <div class="stage" id="stage">
+      <span id="placeholder">Choose a camera or video</span>
+      <video id="camera" playsinline muted hidden aria-label="Tracking preview"></video>
+      <canvas id="landmarks" hidden aria-hidden="true"></canvas>
+    </div>
+    <p class="legend"><span style="--point:#63d6ff">Pose</span><span style="--point:#83ffd0">Left hand</span><span style="--point:#ffd677">Right hand</span></p>
+    <div>
+      <button id="start" type="button">Start camera</button>
+      <button id="stop" type="button" disabled>Stop tracking</button>
+      <label for="clip">Review a local video</label>
+      <input id="clip" type="file" accept="video/*,.mp4,.webm">
+    </div>
+    <p id="status" role="status">Ready to start.</p>
+  </main>
+</body>
+</html>

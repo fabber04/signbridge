@@ -44,7 +44,7 @@ def read_landmarks(
                     len(result.right_hand_landmarks),
                     len(result.pose_landmarks),
                 )
-                if counts != (21, 21, 33):
+                if counts not in {(21, 21, 33), (0, 21, 33), (21, 0, 33)}:
                     yield None
                     continue
                 pose = points(result.pose_landmarks)
@@ -73,7 +73,7 @@ def extract_sequence(video: Path, model: Path, start: float, duration: float) ->
         if frame is not None and np.isfinite(frame).all()
     ]
     if len(frames) < 12:
-        raise ValueError(f"Only {len(frames)} frames had usable pose and both hands. SignBridge needs at least 12.")
+        raise ValueError(f"Only {len(frames)} frames had usable pose and at least one hand. SignBridge needs at least 12.")
     return stack_sequence(frames)
 
 
